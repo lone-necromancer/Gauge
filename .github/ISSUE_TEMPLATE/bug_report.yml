@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in Gauge doesn't work as expected
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting! Please check that an issue doesn't already exist for this.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the dashboard
+        2. Select Google Chrome
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CPU / GPU / memory numbers
+        - Process control (quit, suspend, CPU limit, memory limit)
+        - Optimize
+        - Browser tabs
+        - Menu bar / HUD / floating window
+        - Charts and UI
+        - Install / build
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: gauge-version
+    attributes:
+      label: Gauge version
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: macOS 15.2
+    validations:
+      required: true
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Mac chip
+      options:
+        - Apple Silicon (M1/M2/M3/M4…)
+        - Intel
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or logs
+      description: Anything else that helps, such as screenshots or Console output.

@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write   # sticky test-report comment
+  issues: write
+
+jobs:
+  test:
+    name: Build & test
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      # Builds and tests in one step so compile errors also land in the report.
+      - name: Unit tests
+        id: tests
+        continue-on-error: true
+        run: |
+          mkdir -p build
+          set -o pipefail
+          swift test 2>&1 | tee build/test.log
+
+      - name: Test report
+        if: always()
+        run: |
+          python3 scripts/test_report.py build/test.log \
+            --status "${{ steps.tests.outcome }}" \
+            --sha "${{ github.event.pull_request.head.sha || github.sha }}" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            > build/test-report.md
+          cat build/test-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      # One comment per PR, updated in place on every run (forks can't post: their token is read-only).
+      - name: Post sticky test report on the PR
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          MARKER='<!-- gauge-test-report -->'
+          ID="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+                --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\"))) | .id" | head -n 1)"
+          if [[ -n "$ID" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$ID" -F body=@build/test-report.md > /dev/null
+            echo "Updated comment $ID"
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@build/test-report.md > /dev/null
+            echo "Posted a new comment"
+          fi
+
+      - name: Fail if tests failed
+        if: steps.tests.outcome != 'success'
+        run: exit 1
+
+      - name: Build app bundle
+        run: ZIP=1 scripts/build_app.sh release
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gauge-app
+          path: build/Gauge.zip
+          retention-days: 14

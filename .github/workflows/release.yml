@@ -1,0 +1,56 @@
+name: Release
+
+# Releases come only from main: every push to main (i.e. every merged PR) publishes a new release.
+#   - the version is the latest vX.Y.Z tag with the patch number bumped (v0.1.0 -> v0.1.1)
+#   - put [minor] or [major] in the merge commit message to bump that part instead
+#   - put [skip release] in it to publish nothing
+# Nothing else triggers it: not tags, other branches, pull requests or manual runs.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: ${{ github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip release]') }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pick version
+        id: version
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          TAG="$(scripts/next_version.sh "$COMMIT_MESSAGE")"
+          echo "Releasing $TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: swift test
+
+      - name: Build universal app
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: GAUGE_VERSION="${TAG#v}" UNIVERSAL=1 ZIP=1 scripts/build_app.sh release
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/Gauge.zip --clobber
+          else
+            # Creates the tag on this commit too. Tags made with GITHUB_TOKEN don't re-trigger this workflow.
+            gh release create "$TAG" build/Gauge.zip --title "Gauge ${TAG}" --generate-notes --target "$GITHUB_SHA"
+          fi
